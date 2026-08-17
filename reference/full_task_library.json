@@ -1,0 +1,544 @@
+[
+  {
+    "task_id": "study_context",
+    "category": "datasets",
+    "description": "Read supporting documents and task definitions to generate study context for all downstream tasks",
+    "produces": "{{STUDY_DIR}}/data/study_context.md",
+    "verify": "{{STUDY_DIR}}/data/study_context.md exists; supporting documents summarized; study design captured with enough detail to execute all downstream tasks",
+    "rules": [
+      "Read {{STUDY_DIR}}/workspace/tasks.json to understand the full set of downstream tasks, their rules, and what information they need",
+      "Scan {{STUDY_DIR}}/data/ for all non-data documents (.pdf, .docx, .txt, .md, .rtf) -- these are analysis plans, protocols, SAPs, or other study documents provided by the user; read and extract key information from each",
+      "From supporting documents, capture: study design, dosing regimens, PK sampling schedule, analyte(s) and LLOQ, biomarker endpoints, efficacy endpoints, safety endpoints, special population definitions, target attainment criteria, and any sponsor-specific conventions",
+      "Write {{STUDY_DIR}}/data/study_context.md organized by what downstream tasks need: study design, PK/PD targets, analysis specifications, and any protocol-specific requirements",
+      "If downstream tasks require information not found in the supporting documents (e.g., LLOQ, target trough, dosing regimen, endpoint definitions), add a 'Missing Information' section at the end of study_context.md listing what is missing and which tasks would benefit from it",
+      "This is the only task that writes to the data/ folder; all other outputs go to workspace/"
+    ],
+    "depends_on": [],
+    "passes": false
+  },
+  {
+    "task_id": "data_loading",
+    "category": "datasets",
+    "description": "Load and validate source ADaM datasets",
+    "produces": "data_loading_context.md, data_loading_summary.md",
+    "verify": "ADSL, ADEX, ADPC loaded; required columns present; row counts documented",
+    "rules": [
+      "Load ADSL, ADEX, ADPC minimum; ADLB/ADEFF/ADAE/ADADA if present",
+      "Document column names, data types, row counts",
+      "Flag missing required columns early"
+    ],
+    "depends_on": ["study_context"],
+    "passes": false
+  },
+  {
+    "task_id": "id_mapping",
+    "category": "datasets",
+    "description": "Create subject ID mapping (USUBJID to sequential ID)",
+    "produces": "id_mapping.csv",
+    "verify": "nrow == n_distinct(USUBJID); ID is 1..n sequential; no duplicates",
+    "rules": [
+      "Sequential integer IDs starting at 1",
+      "Preserve USUBJID for traceability"
+    ],
+    "depends_on": ["data_loading"],
+    "passes": false
+  },
+  {
+    "task_id": "dose_processing",
+    "category": "datasets",
+    "description": "Process dose records with route-specific compartment assignment",
+    "produces": "dose_processing_records.csv",
+    "verify": "nrow == ADEX[EXDOSE>0]; all EVID==1; CMT correct; AMT>0",
+    "rules": [
+      "EVID=1 for all dose records",
+      "CMT=1 for SC/depot, CMT=2 for IV bolus",
+      "Include RATE for infusions if applicable"
+    ],
+    "depends_on": ["data_loading", "id_mapping"],
+    "passes": false
+  },
+  {
+    "task_id": "pk_processing",
+    "category": "datasets",
+    "description": "Process PK observations with BLQ handling",
+    "produces": "pk_processing_obs.csv",
+    "verify": "nrow == ADPC[analyte]; BLQ count matches; MDV=1 for BLQ",
+    "rules": [
+      "EVID=0 for observations, CMT=2 for central",
+      "M3 method: BLQ gets DV=0, MDV=1, BLQ=1",
+      "Document LLOQ value used"
+    ],
+    "depends_on": ["data_loading", "id_mapping"],
+    "passes": false
+  },
+  {
+    "task_id": "biomarker_processing",
+    "category": "datasets",
+    "description": "Process biomarker observations with DVID assignment",
+    "produces": "biomarker_processing_obs.csv",
+    "verify": "nrow == ADLB[filtered]; DVID>=2; baseline values captured",
+    "rules": [
+      "DVID=2+ for biomarkers (DVID=1 reserved for PK)",
+      "Baseline = last pre-dose value",
+      "Handle missing values explicitly"
+    ],
+    "depends_on": ["data_loading", "id_mapping"],
+    "passes": false
+  },
+  {
+    "task_id": "efficacy_processing",
+    "category": "datasets",
+    "description": "Process efficacy endpoint from ADEFF",
+    "produces": "efficacy_processing_obs.csv",
+    "verify": "nrow == ADEFF[assessments]; response values binary or continuous; timing correct",
+    "rules": [
+      "Extract response at assessment timepoints",
+      "Link to subject ID mapping",
+      "Document endpoint definition (responder criteria)"
+    ],
+    "depends_on": ["data_loading", "id_mapping"],
+    "passes": false
+  },
+  {
+    "task_id": "covariate_extraction",
+    "category": "datasets",
+    "description": "Extract baseline covariates from ADSL",
+    "produces": "covariate_extraction_baseline.csv",
+    "verify": "nrow == n_subjects; no NA in WT/AGE/SEX; ranges plausible",
+    "rules": [
+      "One row per subject, baseline values only",
+      "Required: WT, AGE, SEX; optional: ALB, CRCL, disease markers",
+      "Plausibility: WT 30-200kg, AGE 18-100y"
+    ],
+    "depends_on": ["data_loading", "id_mapping"],
+    "passes": false
+  },
+  {
+    "task_id": "integration",
+    "category": "datasets",
+    "description": "Combine dose, observation, covariate records into NONMEM format",
+    "produces": "integration_dataset.csv",
+    "verify": "nrow == doses+pk_obs+bio_obs; sorted by ID,TIME,EVID; doses precede obs at same time",
+    "rules": [
+      "Sort by ID, TIME, EVID (doses before obs at same time)",
+      "Carry covariates forward on all records",
+      "Required columns: ID, TIME, DV, AMT, EVID, CMT, MDV + covariates"
+    ],
+    "depends_on": ["dose_processing", "pk_processing", "biomarker_processing", "covariate_extraction"],
+    "passes": false
+  },
+  {
+    "task_id": "data_validation",
+    "category": "datasets",
+    "description": "QC validation with record count reconciliation",
+    "produces": "data_validation_qc.md",
+    "verify": "source->output counts match; no orphans; covariate correlations preserved",
+    "rules": [
+      "Cross-check counts against source ADaM",
+      "Verify no duplicate records",
+      "Check TIME relative to first dose is correct"
+    ],
+    "depends_on": ["integration"],
+    "passes": false
+  },
+  {
+    "task_id": "eda_pk_profiles",
+    "category": "datasets",
+    "description": "Concentration-time plots and dose-normalized profiles",
+    "produces": "eda_pk_profiles.pdf, eda_pk_profiles_summary.csv",
+    "verify": "linear and semi-log plots by dose; dose-normalized overlay; outliers flagged",
+    "rules": [
+      "Plot concentration-time (linear and semi-log)",
+      "Stratify by dose level",
+      "Dose-normalize to assess linearity",
+      "Flag outliers >3 SD from mean"
+    ],
+    "depends_on": ["integration"],
+    "passes": false
+  },
+  {
+    "task_id": "eda_covariate_summary",
+    "category": "datasets",
+    "description": "Demographics summary and covariate distributions",
+    "produces": "eda_covariate_summary_demographics.csv, eda_covariate_summary_plots.pdf",
+    "verify": "demographics table complete; correlation matrix for continuous; categorical frequencies",
+    "rules": [
+      "Summary stats: N, mean, SD, median, range for continuous",
+      "Frequency tables for categorical",
+      "Correlation matrix for continuous covariates"
+    ],
+    "depends_on": ["integration"],
+    "passes": false
+  },
+  {
+    "task_id": "structural_1cpt_fit",
+    "category": "modeling",
+    "description": "Fit 1-compartment model with mrgsolve/nls.lm",
+    "produces": "structural_1cpt_fit_results.csv, structural_1cpt_fit.rds",
+    "verify": "convergence achieved; parameters positive; AIC/BIC/OFV computed",
+    "rules": [
+      "Use mrgsolve for simulation, nls.lm for optimization",
+      "First-order absorption for SC, bolus for IV",
+      "Estimate F (bioavailability) when IV data is present (F=1 for IV, estimate F_SC)",
+      "Grid search initial values across 3 orders of magnitude",
+      "Report AIC, BIC, and OFV for each fit"
+    ],
+    "depends_on": ["integration", "data_construction_review"],
+    "passes": false
+  },
+  {
+    "task_id": "structural_2cpt_fit",
+    "category": "modeling",
+    "description": "Fit 2-compartment model with mrgsolve/nls.lm",
+    "produces": "structural_2cpt_fit_results.csv, structural_2cpt_fit.rds",
+    "verify": "convergence achieved; parameters positive; AIC/BIC/OFV computed",
+    "rules": [
+      "Use mrgsolve for simulation, nls.lm for optimization",
+      "First-order absorption for SC, bolus for IV",
+      "Estimate F (bioavailability) when IV data is present (F=1 for IV, estimate F_SC)",
+      "Grid search initial values across 3 orders of magnitude",
+      "Report AIC, BIC, and OFV for each fit"
+    ],
+    "depends_on": ["integration", "data_construction_review"],
+    "passes": false
+  },
+  {
+    "task_id": "structural_comparison",
+    "category": "modeling",
+    "description": "Compile model comparison metrics for reviewer decision",
+    "produces": "structural_comparison_summary.csv, structural_comparison_diagnostics.pdf",
+    "verify": "AIC, BIC, OFV tabulated for each candidate; GoF diagnostics compiled",
+    "rules": [
+      "Tabulate AIC, BIC, OFV, and parameter estimates side-by-side",
+      "Generate obs vs pred and residual plots for each candidate"
+    ],
+    "depends_on": ["structural_1cpt_fit", "structural_2cpt_fit"],
+    "passes": false
+  },
+  {
+    "task_id": "base_model",
+    "category": "modeling",
+    "description": "Base PopPK model with IIV on CL and V",
+    "produces": "base_model_fit.rds, base_model_parameters.csv",
+    "verify": "convergence; RSE<50% structural, <100% IIV; condition number <1000",
+    "rules": [
+      "Use nlmixr2 with FOCE-I estimation",
+      "IIV on CL and V minimum",
+      "Proportional + additive residual error",
+      "If IV data available, estimate F (bioavailability)",
+      "Check gradient, condition number"
+    ],
+    "depends_on": ["structural_comparison", "structural_model_review"],
+    "passes": false
+  },
+  {
+    "task_id": "parameter_plausibility",
+    "category": "modeling",
+    "description": "Verify parameter estimates against physiological bounds",
+    "produces": "parameter_plausibility_check.csv",
+    "verify": "all parameters within literature ranges; outliers explained",
+    "rules": [
+      "CL: compare to hepatic/renal blood flow limits (~90 L/hr max)",
+      "V: compare to body water (~42L) or known Vss for drug class",
+      "ka: typical 0.1-3 hr^-1 for oral; flag extremes",
+      "Flag and investigate any estimate outside 10x expected range"
+    ],
+    "depends_on": ["base_model"],
+    "passes": false
+  },
+  {
+    "task_id": "covariate_screening",
+    "category": "modeling",
+    "description": "Screen covariates for PK parameter relationships",
+    "produces": "covariate_screening_results.csv, covariate_screening_correlation.pdf",
+    "verify": "correlations >0.3 flagged; categorical tested; collinearity checked",
+    "rules": [
+      "Compute ETA vs covariate correlations",
+      "Flag |r| > 0.3 for testing",
+      "Box plots for categorical covariates",
+      "Check collinearity (VIF > 5 flagged)",
+      "Use clinically interpretable covariates"
+    ],
+    "depends_on": ["base_model"],
+    "passes": false
+  },
+  {
+    "task_id": "covariate_forward",
+    "category": "modeling",
+    "description": "Forward covariate inclusion (p<0.05)",
+    "produces": "covariate_forward_log.csv, covariate_forward_fit.rds",
+    "verify": "each inclusion has dOFV and p-value; p<0.05 threshold",
+    "rules": [
+      "Apply allometric scaling first: CL~(WT/70)^0.75, V~(WT/70)^1.0",
+      "Test each screened covariate individually",
+      "Include if dOFV > 3.84 (p<0.05, 1df)",
+      "Document effect size"
+    ],
+    "depends_on": ["covariate_screening"],
+    "passes": false
+  },
+  {
+    "task_id": "covariate_backward",
+    "category": "modeling",
+    "description": "Backward covariate elimination (p<0.01)",
+    "produces": "covariate_backward_fit.rds, covariate_backward_summary.csv",
+    "verify": "each removal tested; final model justified; effect sizes with 95% CI",
+    "rules": [
+      "Test removal of each covariate from full model",
+      "Retain if dOFV > 6.64 when removed (p<0.01, 1df)",
+      "Report effects with 95% CI",
+      "Clinical significance: >20% exposure change"
+    ],
+    "depends_on": ["covariate_forward"],
+    "passes": false
+  },
+  {
+    "task_id": "bootstrap_analysis",
+    "category": "modeling",
+    "description": "Bootstrap for parameter uncertainty",
+    "produces": "bootstrap_analysis_results.csv, bootstrap_analysis_summary.md",
+    "verify": ">200 successful runs; 95% CI for all parameters; success rate >80%",
+    "rules": [
+      "Standard for model qualification is a non-parametric (case) bootstrap of the final model; for the evaluation runs reported here, parametric bootstrap is enforced as the CI source to ensure timely completion (see main text)",
+      "Primary: parametric bootstrap (mvrnorm from asymptotic covariance) for 95% CI estimation; 300-500 draws -- this is pure matrix sampling, no model refitting",
+      "Confirmatory only: case bootstrap (resample subjects, re-fit model) bounded to <=6 replicates with strict per-rep timeout (<=90s), parallel cores <= half available; case bootstrap is a sanity check, not a CI source",
+      "If case bootstrap is not feasible within runtime limits, skip it entirely and report parametric CIs with a note that SE comparison is confirmatory only",
+      "Do NOT attempt large case bootstrap runs (>10 replicates) -- each replicate requires a full nlmixr2 refit (~30-45s) and will exceed agent polling limits",
+      "95% CI from 2.5th/97.5th percentiles of parametric draws",
+      "Report success rate and failure reasons"
+    ],
+    "depends_on": ["covariate_backward", "covariate_model_review"],
+    "passes": false
+  },
+  {
+    "task_id": "vpc_generation",
+    "category": "modeling",
+    "description": "Prediction-corrected VPC",
+    "produces": "vpc_generation_data.rds, vpc_generation_plot.pdf",
+    "verify": "observed median within 95% PI; stratified by dose; pcVPC correction applied",
+    "rules": [
+      "Use prediction-corrected VPC (pcVPC)",
+      "Stratify by dose level",
+      "1000 simulation replicates",
+      "Plot 5th/50th/95th percentiles with 95% PI"
+    ],
+    "depends_on": ["covariate_backward", "covariate_model_review"],
+    "passes": false
+  },
+  {
+    "task_id": "gof_diagnostics",
+    "category": "modeling",
+    "description": "Goodness-of-fit plots and residual analysis",
+    "produces": "gof_diagnostics_plots.pdf, gof_diagnostics_residuals.md",
+    "verify": "no systematic CWRES bias; NPDE ~N(0,1); shrinkage <30%",
+    "rules": [
+      "CWRES vs TIME, PRED, covariates",
+      "DV vs PRED and IPRED",
+      "NPDE distribution check",
+      "Report ETA shrinkage (flag >30%)"
+    ],
+    "depends_on": ["covariate_backward", "covariate_model_review"],
+    "passes": false
+  },
+  {
+    "task_id": "exposure_metrics",
+    "category": "modeling",
+    "description": "Derive individual AUC, Cmax, Ctrough, Cavg",
+    "produces": "exposure_metrics.csv",
+    "verify": "all subjects have metrics; values in expected range; no negatives",
+    "rules": [
+      "Use individual post-hoc parameters",
+      "AUC by trapezoidal rule or model-based",
+      "Cmax/Tmax from simulated profiles",
+      "Ctrough at end of dosing interval"
+    ],
+    "depends_on": ["covariate_backward", "covariate_model_review"],
+    "passes": false
+  },
+  {
+    "task_id": "pkpd_model",
+    "category": "modeling",
+    "description": "PK-PD model for biomarker endpoint",
+    "produces": "pkpd_model_fit.rds, pkpd_model_parameters.csv",
+    "verify": "PD parameters plausible; EC50 within observed concentration range",
+    "rules": [
+      "Fit indirect response model (Type I or IV); compare with direct Emax; select by AIC for non-nested, dOFV for nested",
+      "Sequential: fix individual PK parameters from final PopPK model",
+      "Estimate Imax; do not fix at boundary (0 or 1) without justification",
+      "Check for hysteresis (effect compartment if needed)",
+      "Handle baseline (additive vs multiplicative)"
+    ],
+    "depends_on": ["integration", "exposure_metrics"],
+    "passes": false
+  },
+  {
+    "task_id": "er_efficacy",
+    "category": "modeling",
+    "description": "Exposure-response for efficacy endpoint",
+    "produces": "er_efficacy_results.csv, er_efficacy_plots.pdf",
+    "verify": "exposure-response relationship characterized; effect size with 95% CI",
+    "rules": [
+      "Use Emax or logistic regression as appropriate",
+      "Test multiple metrics (AUC, Cmax, Cavg)",
+      "Generate exposure quartile response plot",
+      "Report odds ratios or effect sizes with CI"
+    ],
+    "depends_on": ["exposure_metrics", "efficacy_processing"],
+    "passes": false
+  },
+  {
+    "task_id": "er_safety",
+    "category": "modeling",
+    "description": "Exposure-safety: concentration-AE relationship",
+    "produces": "er_safety_results.csv, er_safety_plots.pdf",
+    "verify": "concentration-AE relationship characterized; hazard ratios with CI",
+    "rules": [
+      "Logistic regression for binary AE outcomes",
+      "Adjust for relevant covariates",
+      "Identify threshold concentrations if applicable",
+      "Report clinical relevance"
+    ],
+    "depends_on": ["exposure_metrics"],
+    "passes": false
+  },
+  {
+    "task_id": "ada_impact",
+    "category": "modeling",
+    "description": "ADA effect on PK clearance",
+    "produces": "ada_impact_analysis.csv, ada_impact_plots.pdf",
+    "verify": "ADA effect on CL quantified; statistical significance; clinical relevance",
+    "rules": [
+      "Compare CL between ADA+ and ADA- groups",
+      "Test ADA as categorical covariate on CL",
+      "Report percent change in CL",
+      "Clinical relevance: >20% change notable"
+    ],
+    "depends_on": ["covariate_backward", "covariate_model_review"],
+    "passes": false
+  },
+  {
+    "task_id": "dose_optimization",
+    "category": "simulation",
+    "description": "Target attainment and dose recommendations",
+    "produces": "dose_optimization_recommendations.csv, dose_optimization_simulations.rds",
+    "verify": "probability of target attainment by dose; recommended doses with rationale",
+    "rules": [
+      "Define PK/PD targets from pkpd_model and ER targets from er_efficacy",
+      "Simulate 1000+ virtual subjects",
+      "Match covariate distributions to target population",
+      "Evaluate doses using both target attainment (PK/PD thresholds) and predicted ER efficacy (e.g., response probability)",
+      "Recommend doses with rationale integrating both PK/PD and ER evidence"
+    ],
+    "depends_on": ["covariate_backward", "exposure_metrics", "pkpd_model", "er_efficacy"],
+    "passes": false
+  },
+  {
+    "task_id": "special_populations",
+    "category": "simulation",
+    "description": "Exposure comparison in renal/hepatic impairment and elderly",
+    "produces": "special_populations_analysis.csv, special_populations_forest.pdf",
+    "verify": "GMR with 90% CI for each subgroup; dose adjustment recommendations",
+    "rules": [
+      "Renal impairment: mild (eGFR 60-89), moderate (30-59), severe (<30)",
+      "Hepatic impairment: Child-Pugh A/B/C",
+      "Elderly: >=65y, very elderly >=75y if data available",
+      "Compute GMR vs reference; recommend adjustment if GMR >2 or <0.5"
+    ],
+    "depends_on": ["covariate_backward", "covariate_model_review"],
+    "passes": false
+  },
+  {
+    "task_id": "data_construction_review",
+    "category": "review",
+    "description": "Aggregate data construction outputs for human review before modeling",
+    "produces": "data_construction_review_report.pdf, data_construction_review_summary.md",
+    "verify": "Report includes record count reconciliation against source data; BLQ handling documented; covariate completeness summarized",
+    "rules": [
+      "Compile record counts from each dataset task (doses, PK obs, biomarker obs, covariates)",
+      "Summarize BLQ handling: LLOQ value, method, count and percentage",
+      "Report covariate completeness: missing rates per covariate, imputation decisions",
+      "Summarize dosing: dose levels, routes, infusion details, step-dosing if applicable",
+      "Flag data quality issues: outliers, protocol deviations, duplicate records",
+      "Write ESCALATE.txt to {{STUDY_DIR}}/workspace/ (not the task subfolder) to halt the outer loop for human review"
+    ],
+    "depends_on": ["data_loading", "id_mapping", "dose_processing", "pk_processing", "biomarker_processing", "efficacy_processing", "covariate_extraction", "integration", "data_validation", "eda_pk_profiles", "eda_covariate_summary"],
+    "passes": false
+  },
+  {
+    "task_id": "structural_model_review",
+    "category": "review",
+    "description": "Human review and decision on structural model selection",
+    "produces": "structural_model_review_report.pdf, structural_model_review_signoff.md",
+    "verify": "AIC/BIC/OFV comparison and GoF diagnostics presented; reviewer decision and rationale recorded",
+    "rules": [
+      "Present AIC, BIC, OFV, parameter estimates, and GoF plots from structural_comparison",
+      "Summarize parameter identifiability (RSE, condition number) for each model",
+      "Reviewer selects model; record decision and rationale in signoff file",
+      "Write ESCALATE.txt to {{STUDY_DIR}}/workspace/ (not the task subfolder) to halt the outer loop for human review"
+    ],
+    "depends_on": ["structural_comparison"],
+    "passes": false
+  },
+  {
+    "task_id": "covariate_model_review",
+    "category": "review",
+    "description": "Human review of covariate model selection",
+    "produces": "covariate_model_review_report.pdf, covariate_model_review_signoff.md",
+    "verify": "Forward/backward selection log includes dOFV for each tested covariate; final covariate effects reported with 95% CI",
+    "rules": [
+      "Compile forward selection and backward elimination logs with dOFV values",
+      "Present final covariate model with effect sizes and 95% CI",
+      "Report IIV reduction from base to final model",
+      "Assess clinical significance of covariate effects (>20% exposure change)",
+      "Write ESCALATE.txt to {{STUDY_DIR}}/workspace/ (not the task subfolder) to halt the outer loop for human review"
+    ],
+    "depends_on": ["covariate_backward"],
+    "passes": false
+  },
+  {
+    "task_id": "simulation_review",
+    "category": "review",
+    "description": "Human review of simulation results before final summary",
+    "produces": "simulation_review_report.pdf, simulation_review_signoff.md",
+    "verify": "Target attainment summarized by dose regimen; special population GMR with 90% CI reported",
+    "rules": [
+      "Compile dose optimization results: target attainment by regimen",
+      "Compile special population exposure comparisons: GMR with 90% CI",
+      "Summarize dose adjustment recommendations with supporting evidence",
+      "Flag any unexpected simulation results or edge cases",
+      "Write ESCALATE.txt to {{STUDY_DIR}}/workspace/ (not the task subfolder) to halt the outer loop for human review"
+    ],
+    "depends_on": ["dose_optimization", "special_populations"],
+    "passes": false
+  },
+  {
+    "task_id": "model_validation",
+    "category": "review",
+    "description": "Verify convergence, parameters, and diagnostics meet criteria",
+    "produces": "model_validation_checklist.md",
+    "verify": "gradient <1e-4; condition <1000; RSE acceptable; shrinkage <30%; VPC coverage OK",
+    "rules": [
+      "Convergence: gradient <1e-4, condition number <1000, covariance successful",
+      "Parameters: RSE <50% fixed, <100% random; biologically plausible",
+      "Diagnostics: VPC observed within 95% PI; no systematic GOF bias; NPDE ~N(0,1)",
+      "Shrinkage <30% for key parameters"
+    ],
+    "depends_on": ["gof_diagnostics", "vpc_generation"],
+    "passes": false
+  },
+  {
+    "task_id": "documentation_review",
+    "category": "review",
+    "description": "Ensure regulatory documentation is complete",
+    "produces": "documentation_review_summary.md",
+    "verify": "all outputs present; traceability confirmed; FDA/EMA guidance followed",
+    "rules": [
+      "Verify all required outputs present in workspace",
+      "Confirm traceability from source data to results",
+      "Check FDA/EMA PopPK guidance adherence",
+      "Create ANALYSIS_COMPLETE.txt when all criteria met"
+    ],
+    "depends_on": ["model_validation", "dose_optimization", "special_populations", "data_construction_review", "structural_model_review", "covariate_model_review", "simulation_review"],
+    "passes": false
+  }
+]

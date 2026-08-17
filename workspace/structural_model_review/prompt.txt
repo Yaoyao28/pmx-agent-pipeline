@@ -1,0 +1,386 @@
+You are executing ONE task from a pharmacometric agentic task library.
+Follow the protocol below exactly. You have a clean context — you know
+nothing about this project beyond what is written here and in the files
+you are told to read.
+
+=== PROTOCOL (protocol.md) ===
+# Workflow Protocol — PMX Agentic Task Library
+
+This file is loaded by every fresh agent instance before it executes its
+assigned task. It carries the rules that are true across ALL tasks,
+regardless of category. Task-specific rules live in each task's entry in
+`task_library/tasks.json`, not here.
+
+## Handoff sequence
+
+1. Read this protocol file.
+2. Read `workspace/progress.md` (accumulated findings from completed tasks).
+3. Read your assigned task's entry in `task_library/tasks.json` — note its
+   `rules`, `produces`, and `verify` fields.
+4. If your task's `category` is `modeling`, check `examples/modeling/index.txt`
+   for any relevant reference scripts before writing new code from scratch.
+5. Read only the specific upstream output files your task depends on
+   (listed in `depends_on`) — do not read unrelated workspace files.
+6. Execute the task.
+7. Self-assess your output against the `verify` criteria in your task
+   definition. Verify against files that exist on disk, not against what
+   you intended or believe your code produced.
+8. Write your outputs to `workspace/<task_id>/` (create the directory if
+   it does not exist).
+9. Append a findings entry to `workspace/progress.md` (see format below).
+10. If your task's rules require human sign-off (category = `review`, or
+    any task explicitly marked as an escalation point), write
+    `workspace/ESCALATE.txt` and stop — do not proceed further.
+11. If all tasks are complete, write `workspace/ANALYSIS_COMPLETE.txt`.
+
+
+## Execution environment
+
+- Run long jobs (R scripts, grid searches, model fits) in the FOREGROUND
+  and wait for completion before ending your turn. Do NOT background them
+  with `&`, `Start-Process`, `nohup`, or similar. Your session's process
+  tree is terminated when your turn ends, so a backgrounded job is killed
+  mid-execution and its outputs are never written.
+- A long-running job is not a reason to background it. Run it in the
+  foreground and wait, even if that takes 20+ minutes.
+- Report progress ONLY from output you have actually observed. Never
+  estimate, project, or infer the progress of a process you are not
+  currently watching.
+- Before marking a task complete, confirm every file listed in `produces`
+  exists on disk. A script that was launched is not a script that
+  finished.
+
+
+
+## Commit protocol — progress log format
+
+Append (do not overwrite) an entry to `workspace/progress.md` in this
+exact format:
+
+```
+# Task: <task_id>
+## Status: PASS | FAIL | ESCALATE
+## Key Findings
+- <finding 1>
+- <finding 2>
+- ...
+## Outputs
+- <path to each file written>
+```
+
+## Escalation rules
+
+- Write `workspace/ESCALATE.txt` when your task's category is `review`,
+  or when you cannot complete your task (missing input, failed
+  convergence after reasonable retries, ambiguous instructions).
+- `ESCALATE.txt` must contain: the decision needed, the factors that
+  matter, and what you considered — not just your own conclusion. The
+  reviewing pharmacometrician should see the full decision landscape.
+- Do not delete or mark your task `passes: true` after writing
+  `ESCALATE.txt` — the outer loop halts until a human removes the file.
+
+## Context discipline
+
+- Do not read files outside what your task's `depends_on` and `produces`
+  fields imply you need. Extra context dilutes attention and risks
+  domain-rule confusion between tasks.
+- Do not carry assumptions from a task you are not currently executing,
+  even if you can see its outputs in the workspace.
+- Each task instance starts with a clean context. You have no memory of
+  any other task's execution beyond what is written in
+  `workspace/progress.md` and the specific upstream files you load.
+
+
+=== STUDY CONTEXT (study_context.md) ===
+# Study Context — Synthetic Vorlizumab PK/PD Scenario (Official Paper Data)
+
+This file provides project-level facts that apply across all tasks but are
+specific to this study. Every task agent should treat this as ground truth
+for study design; do not re-derive these facts from the dataset.
+
+> UPDATED: this now reflects the paper's actual Supporting Information
+> (S5. Synthetic Datasets), not the earlier locally-generated substitute.
+> Replace `workspace/integration/integration_dataset.csv` with a
+> NONMEM-format dataset built from the real ADaM files (adsl.csv, adex.csv,
+> adpc.csv, adlb.csv, adeff.csv, adae.csv, adada.csv) once uploaded — see
+> "Files" section below.
+
+## Molecule
+
+- Drug: Vorlizumab (fictional monoclonal antibody, synthetic scenario)
+- Target-mediated disposition: not modeled (linear PK)
+- Structural PK model: to be determined from the data
+
+## Studies simulated
+
+- **VLZ-001-101 (SAD)**: Healthy volunteers, single ascending dose.
+  5 cohorts: IV 1 mg/kg, SC 50/100/200/400 mg. 8 active + 2 placebo per
+  cohort. 56-day follow-up with dense PK sampling.
+- **VLZ-001-102 (MAD)**: Disease population, multiple ascending dose.
+  4 cohorts: SC 100 mg Q4W, 200 mg Q4W, 200 mg Q2W, 400 mg Q4W.
+  12 active + 4 placebo per cohort. 84-day treatment with PK, biomarker,
+  efficacy, and ADA assessments.
+
+
+
+The simulation also includes correlated demographics (multivariate normal
+sampling), concentration-dependent adverse events, mechanistic ADA
+formation with PK impact, and dropout modeling (AE-driven, lack of
+efficacy, random withdrawal) — relevant for the later covariate,
+safety, and ADA-impact tasks in the full 36-task library, not needed
+for the 4-task structural screening subset.
+
+## Physiological plausibility ranges (for review-stage flagging)
+
+- Typical mAb central volume (V1): roughly 3-4 L (~plasma volume)
+- Typical mAb peripheral volume (V2): roughly 2-5 L
+- Typical mAb Vss (V1+V2): roughly 5-8 L
+- A 2-compartment fit with Vss well above ~10 L should be flagged for
+  review as potentially reflecting model misspecification rather than
+  genuine physiology
+
+## Files
+
+- **Official synthetic data** (from the paper's Supporting Information,
+  `synthetic_data.zip`) is now in place under `workspace/data/`: `adsl.csv`,
+  `adex.csv`, `adpc.csv`, `adlb.csv`, `adeff.csv`, `adae.csv`, `adada.csv`,
+  `study_context.txt`.
+- `workspace/integration/integration_dataset.csv` is now built from these
+  REAL files via `scripts/build_integration_dataset.py` (dose + PK
+  observation records, ID-mapped, with baseline covariates merged on) —
+  it replaces the earlier locally-generated substitute dataset.
+- Real cohort counts (from study_context.txt): 114 subjects total (88
+  drug-exposed with PK data, 26 placebo with no PK records — expected,
+  not a data issue). 1191 PK observations, 1031 biomarker observations,
+  482 AEs, 348 ADA assessments, 253 efficacy assessments across both
+  studies.
+- Structural screening (this 4-task subset) uses only the 88 drug-exposed
+  subjects' dose + PK records — placebo subjects are correctly absent
+  from `integration_dataset.csv` since they have nothing to fit.
+- To regenerate `integration_dataset.csv` after any change to the source
+  ADaM files: `python scripts/build_integration_dataset.py`
+
+
+
+=== PROGRESS LOG (workspace/progress.md) ===
+[...earlier entries truncated to keep prompt size manageable...]
+
+# Task: structural_comparison
+## Status: PASS
+## Key Findings
+- COMPILATION TASK, NOT A REFIT. No model was re-estimated here. Every
+  number is either read from an upstream file or derived in this task
+  from upstream files, with the derivation visible in the script.
+- COMPARABILITY WAS CHECKED BEFORE ANY METRIC WAS COMPARED, because
+  AIC/BIC/OFV are meaningless across fits to different data or different
+  objectives. All 15 checks PASS: same source dataset, same time units
+  (days) and concentration units (mg/L), same objective (naive-pooled
+  proportional/log-additive), same BLQ rule (M1), same estimator
+  (nls.lm), same n_obs = 1103 / n_subjects = 88 / n_BLQ = 88, prediction
+  files row-aligned on ID and TIME_HR with a bit-identical DV vector,
+  both converged, all estimates positive, and the 2-cpt nests the 1-cpt
+  via Q -> 0. Recorded on page 14 of the PDF and in the provenance file.
+- REPORTED FIT STATISTICS RE-DERIVED FROM THE PREDICTION FILES RATHER
+  THAN COPIED. SSR from sum(log(DV/IPRED)^2), sigma from sqrt(SSR/n),
+  OFV from n*(log2pi + log(SSR/n) + 1), AIC from OFV+2p, BIC from
+  OFV+log(n)p, condition number from the eigenvalues of the correlation
+  matrix on disk, worst |correlation| from the same matrix. All 10
+  re-derived fit statistics agree with the upstream CSVs to < 1.2e-15
+  relative, and both condition numbers reproduce exactly. The upstream
+  numbers are therefore independently confirmed, not merely reformatted.
+- HEADLINE RESULT: the 2-compartment model is preferred on every
+  criterion. OFV 2383.549 -> 2345.743 (dOFV = -37.806), AIC 2393.549 ->
+  2359.743 (dAIC = -33.806), BIC 2418.578 -> 2394.784 (dBIC = -23.794),
+  SSR 560.529 -> 541.642. LRT chi2 = 37.806 on df = 2, p = 6.17e-09.
+  Akaike weight 2-cpt = 1 - 4.56e-08; AIC evidence ratio 2.19e+07. BIC,
+  which penalises the 2 extra parameters hardest, still favours 2-cpt by
+  23.8 units, so the conclusion does not depend on the criterion chosen.
+- LRT CAVEAT STATED RATHER THAN GLOSSED. The null Q = 0 sits on the
+  boundary of the parameter space and V2 is unidentified under it, so
+  the chi2(2) reference distribution is only approximate; the objective
+  is a pooled-LSQ criterion, not a mixed-effects likelihood, so the
+  "likelihood" ratio is heuristic. This is flagged on PDF page 1 and in
+  the summary CSV note for that row. dAIC and dBIC agree, so the p-value
+  is corroboration, not the load-bearing evidence.
+- THE 1-CPT FIT WINS ON EXACTLY ONE METRIC, AND IT IS TABULATED RATHER
+  THAN BURIED: worst structural RSE 8.1% vs 28.8%. The 2-cpt model buys
+  its fit with two poorly determined peripheral parameters (Q RSE 28.8%,
+  V2 RSE 20.2%), both informed by only 8 IV subjects against 80 SC.
+  A second 1-cpt advantage is also recorded: 57% of its grid starts
+  reach the global optimum vs 39% for the 2-cpt.
+- IDENTIFIABILITY IMPROVED, NOT DEGRADED. Condition number 59.87 ->
+  48.10 and max |correlation| 0.952 -> 0.916, with the dominant
+  confounded pair MOVING from CL-F_SC (1-cpt) to V1-KA (2-cpt).
+  Re-derived here from the correlation matrices on disk, so this
+  confirms the 2-cpt task's claim independently.
+- SCALE CAVEAT FOUND AND DISCLOSED, not silently ignored: the 1-cpt task
+  stored its correlation matrix on the NATURAL parameter scale while the
+  2-cpt task stored its matrix on the ESTIMATION (log/logit) scale. For
+  the 1-cpt fit the two scales give the same condition number to 12
+  significant figures (59.8725933645582 vs ...84), so the side-by-side
+  comparison is not distorted -- but the reviewer is told, on PDF page
+  13, that the two matrices are not on identical scales.
+- WHERE THE 2-CPT MODEL ACTUALLY WINS, LOCALISED: worst |mean log
+  residual| in an IV time bin collapses from 0.488 to 0.197, and the
+  1-cpt sign-swing through the IV distribution window (+0.11 at 1-3 d ->
+  -0.49 at 7-14 d -> +0.13 at 28-56 d) flattens to a monotone drift.
+  That is the missing-peripheral-compartment signature resolving. SC
+  improves far less (0.312 -> 0.200) and both models keep a wave through
+  the SC absorption window, so SC-specific misspecification survives.
+- PAIRED PER-OBSERVATION VIEW ADDED so the reviewer can see the win is
+  not universal: 578 of 1103 observations (52.4%) are fitted better by
+  the 2-cpt model, 525 better by the 1-cpt. A 37.8-unit dOFV therefore
+  comes from a modest majority of observations improving, plus larger
+  gains where it matters (IV distribution phase), not from a uniform
+  improvement everywhere. PDF page 11.
+- BOTH MODELS SHARE THE SAME UNRESOLVED PROBLEMS, and these are
+  tabulated as rows rather than left to the reviewer to notice: (a) an
+  opposite-signed study split, SAD +0.193 / MAD -0.128 for the 1-cpt and
+  SAD +0.161 / MAD -0.107 for the 2-cpt -- reduced by only 16% and NOT
+  eliminated; (b) F_SC below the typical mAb 0.5-0.8 range in both
+  (0.394 -> 0.488, still at the boundary); (c) a heavy lower Q-Q tail in
+  both, consistent with M1 BLQ truncation plus unmodelled BSV.
+- METRIC EXPLICITLY MARKED AS NON-DISCRIMINATING: mean log residual over
+  all data is 9.6e-06 (1-cpt) vs -9.2e-05 (2-cpt). Both are ~0 because
+  the pooled objective drives overall bias to zero in either structure.
+  Its "favours" cell is set to "-" so the reviewer does not read a 1e-4
+  difference as evidence. sigma_log is likewise flagged: 0.7129 vs
+  0.7008 barely moves because naive-pooled LSQ dumps all BSV into
+  residual error, so it is NOT a reportable RUV and NOT a useful
+  discriminator here.
+- PHYSIOLOGICAL PLAUSIBILITY SCORED AGAINST study_context.md, not
+  asserted: 2-cpt Vss = 6.62 L is inside the 5-8 L mAb expectation and
+  V1 = 3.51 L is inside the 3-4 L plasma-volume expectation; the 1-cpt
+  V = 4.66 L is outside BOTH (too small for a Vss, too large for a
+  central volume) -- which is itself an argument for the 2-cpt structure
+  that is independent of the fit statistics. Neither model trips the
+  Vss > 10 L review flag. Both fail the F_SC 0.5-0.8 expectation.
+- CROSS-TASK RISK CARRIED FORWARD FOR THE REVIEWER: 75 of the 486
+  converged 2-cpt grid starts land at Vss > 10 L, all at worse SSR. The
+  selected fit is the global optimum and is plausible, but the local
+  optima the study context warns about are reachable from naive starting
+  values, so the multi-start requirement must survive into any later
+  re-fit of this structure.
+- DISCREPANCY FOUND BETWEEN THE PROGRESS LOG AND THE FILES ON DISK, and
+  resolved in favour of the files: the structural_2cpt_fit log entry
+  reports grid_search_seconds = 266.5 s, while
+  structural_2cpt_fit_results.csv on disk carries 194.72 s (consistent
+  with that entry's note that the fit was re-run a third time after the
+  log text was written). This is a wall-clock run-log field, not a model
+  metric, and NO model metric disagrees -- all 34 of those reproduce
+  exactly. It is deliberately excluded from the comparison table, along
+  with the grid-start counts (54 vs 486), because the 2-cpt grid ran in
+  parallel over 6 workers and the 1-cpt serially: comparing those would
+  invite a false quality inference. Both exclusions are stated on PDF
+  page 14.
+- SCHEMA ASYMMETRY NOTED (no action needed, informational for whoever
+  owns the upstream tasks): the 1-cpt results CSV has 27 rows while the
+  .rds it accompanies embeds only the first 24 in its `results` element
+  -- the 3 identifiability rows were appended to the CSV by
+  identifiability_1cpt.R after the .rds was written. No information is
+  lost (the .rds carries condition_number, condition_number_est_scale
+  and max_abs_param_correlation as top-level fields, and they match the
+  CSV), but the embedded `results` frame is not a complete copy of the
+  CSV. This task read the CSVs, so it is unaffected.
+- SELF-ASSESSMENT: verify_comparison.R, run as a SEPARATE PROCESS
+  reading only on-disk files, 151/151 checks PASS, exit 0. It re-derives
+  OFV/AIC/BIC/SSR/sigma from the prediction files, re-derives both
+  condition numbers and max correlations from the correlation matrices,
+  re-computes all 15 residual-bias bins, checks every delta cell equals
+  est_2cpt - est_1cpt (42 rows), checks the LRT p-value against pchisq,
+  the Akaike weights sum to 1, the evidence ratio against exp(|dAIC|/2),
+  and dAIC/dBIC against dOFV + penalty; confirms every structural
+  parameter's estimate, SE and RSE against the upstream results files;
+  and validates the PDF (header, %%EOF, 15 page objects counted from raw
+  bytes) plus all 15 rendered page images (PNG signature and 1650x1275
+  dimensions).
+- PDF PAGES WERE VISUALLY INSPECTED, NOT ASSUMED CORRECT. Each page is
+  built as a drawing function and rendered to BOTH the deliverable PDF
+  and a PNG in pages_png/ from the identical code, and the PNGs were
+  read back and looked at. That caught four real defects: (1) a
+  coord_cartesian carried onto a log10 scale, where the limits are in
+  log10 units -- it would have produced a garbage axis range on the
+  log-log page; (2) the LRT banner and the caveat block overflowing page
+  1 off both edges and off the bottom; (3) the LRT p-value and Akaike
+  weight printing as "0.0000" under fixed-decimal formatting, which
+  would have understated the evidence to the reviewer; (4) the 2-cpt
+  correlation heatmap axes still labelled with raw estimation-scale
+  names (lCL, tFSC, ...) that render as "ICL"/"tFSC". All four are fixed
+  in the script on disk, not patched in the outputs.
+- A 15th PAGE (02b) WAS ADDED beyond the two rules' literal requirement
+  because structural_model_review's own rules require identifiability
+  (RSE, condition number) to be summarised per candidate, and that
+  section otherwise existed only in the CSV.
+- CONTEXT DISCIPLINE: workspace/ contains structural_1cpt_fit_leaked,
+  structural_2cpt_fit_leaked, structural_comparison_leaked,
+  structural_model_review_leaked and progress._leaked.md. None were
+  read -- including structural_comparison_leaked, which would have
+  contained this task's own answer. Only the depends_on outputs of
+  structural_1cpt_fit and structural_2cpt_fit were opened.
+- NO ESCALATION. This task's category is `modeling`, not `review`, and
+  it completed without missing inputs or ambiguity, so no ESCALATE.txt
+  was written. The escalation point is the next task,
+  structural_model_review, which is still `passes: false`, so
+  ANALYSIS_COMPLETE.txt was correctly NOT written either.
+- HANDOFF TO structural_model_review: the recommendation this evidence
+  supports is the 2-compartment model, on dOFV/dAIC/dBIC agreement plus
+  physiological plausibility plus resolution of the IV distribution-
+  phase bias. The reviewer should weigh that against the one genuine
+  cost (Q RSE 28.8% / V2 RSE 20.2% off 8 IV subjects) and should note
+  that selecting either structure leaves the SAD/MAD split, the low
+  F_SC, and the heavy lower residual tail unaddressed -- those are BSV
+  and covariate questions, not structural ones, and belong to later
+  tasks.
+## Outputs
+- workspace/structural_comparison/structural_comparison_summary.csv
+  (52 metric rows x 12 columns; 8 sections; side-by-side estimate, SE
+  and RSE per candidate plus delta, favours and a note per row)
+- workspace/structural_comparison/structural_comparison_diagnostics.pdf
+  (15 pages: 1 headline decision table, 2 + 2b full side-by-side tables,
+  3-5 obs vs pred linear / log-log / by dose group, 6-7 weighted
+  residuals vs prediction and vs time, 8 Q-Q + histogram, 9 |WRES| vs
+  prediction, 10 bias by route x time bin, 11 paired per-observation
+  improvement, 12 concentration-time with both models overlaid,
+  13 correlation heatmaps, 14 comparability checks + provenance)
+- workspace/structural_comparison/structural_comparison_residual_bias.csv
+  (per route x time bin, both candidates side by side, with the
+  absolute-bias reduction and which model each bin favours)
+- workspace/structural_comparison/structural_comparison_provenance.txt
+  (input file inventory with sizes, all 15 comparability checks, every
+  re-derivation with its relative difference, and sessionInfo)
+- workspace/structural_comparison/build_comparison.R (script as run)
+- workspace/structural_comparison/probe_inputs.R (pre-flight
+  characterisation of the upstream artifacts, run before building)
+- workspace/structural_comparison/verify_comparison.R (self-assessment
+  against the task verify criteria; separate process, on-disk files
+  only, 151/151 PASS)
+- workspace/structural_comparison/pages_png/ (15 page images rendered
+  from the identical page functions, used for visual inspection of the
+  PDF)
+- task_library/tasks.json (structural_comparison marked passes: true;
+  structural_model_review left false)
+
+
+=== YOUR TASK ===
+{
+  "task_id": "structural_model_review",
+  "category": "review",
+  "description": "Human review and decision on structural model selection",
+  "produces": "structural_model_review_report.pdf, structural_model_review_signoff.md",
+  "verify": "AIC/BIC/OFV comparison and GoF diagnostics presented; reviewer decision and rationale recorded",
+  "rules": [
+    "Present AIC, BIC, OFV, parameter estimates, and GoF plots from structural_comparison",
+    "Summarize parameter identifiability (RSE, condition number) for each model",
+    "Reviewer selects model; record decision and rationale in signoff file",
+    "Write ESCALATE.txt to workspace/ (not the task subfolder) to halt the outer loop for human review"
+  ],
+  "depends_on": [
+    "structural_comparison"
+  ],
+  "passes": false
+}
+
+Working directory: C:\Projects\PMX agent project
+Write all outputs under: C:\Projects\PMX agent project\workspace\structural_model_review
+Append your findings to: C:\Projects\PMX agent project\workspace\progress.md
+If your task requires human review, write: C:\Projects\PMX agent project\workspace\ESCALATE.txt

@@ -1,0 +1,64 @@
+structural_model_review -- provenance and review-side derivations
+R: R version 4.5.2 (2025-10-31 ucrt)
+
+=== INPUT FILES (all from structural_comparison; nothing re-fitted) ===
+  structural_comparison_summary.csv                    (8642 bytes)
+  structural_comparison_residual_bias.csv              (2489 bytes)
+  structural_comparison_diagnostics.pdf                (940918 bytes)
+  structural_comparison_provenance.txt                 (5975 bytes)
+  summary CSV: 52 rows x 12 cols;  residual-bias CSV: 15 rows
+
+=== REVIEW DERIVATION 1: BIC sensitivity to effective sample size ===
+  extra parameters (2cpt - 1cpt) dp = 2
+  dBIC with n = 1103 observations : -37.80572 + 14.01158 = -23.7941  (reproduces upstream -23.7941)
+  dBIC with n = 88 subjects     : -37.80572 + 8.95467 = -28.8510
+  CONCLUSION: both < 0, so the BIC preference is ROBUST to the n choice.
+
+=== REVIEW DERIVATION 2: attribution of the fit improvement ===
+  IV: 88 obs (8.0% of data) in 7 bins -- 5 bins favour 2-cpt, 2 favour 1-cpt
+  SC: 1015 obs (92.0% of data) in 8 bins -- 3 bins favour 2-cpt, 5 favour 1-cpt
+  Worst |mean log resid| IV: 0.4876 -> 0.1967 ; SC: 0.3116 -> 0.1995
+  READ: the 2-cpt gain is concentrated in IV, which is only 8% of the data
+        and 8 subjects. On SC the bin-level picture is MIXED. This is the
+        single most important caveat on the recommendation.
+  Paired per-observation: 578 obs (52.4%) better under 2-cpt, 525 (47.6%) better under 1-cpt
+
+=== REVIEW DERIVATION 3: robustness of Q to SE understatement ===
+  RSE(Q) = 28.77%  ->  Wald z = 1/0.2877 = 3.476
+  SEs would have to be understated by a factor of 1.77 before Q's Wald
+  test loses significance at alpha = 0.05. Naive pooling does understate
+  SEs, so treat RSE(Q) = 28.8% as an OPTIMISTIC bound, not a final number.
+
+=== REPORT PDF WRITTEN: C:/Projects/PMX agent project/workspace/structural_model_review/structural_model_review_report.pdf (26 pages) ===
+=== PAGE PNGs WRITTEN: C:/Projects/PMX agent project/workspace/structural_model_review/pages_png (26 files) ===
+
+=== SESSION ===
+R version 4.5.2 (2025-10-31 ucrt)
+Platform: x86_64-w64-mingw32/x64
+Running under: Windows 11 x64 (build 26200)
+
+Matrix products: default
+  LAPACK version 3.12.1
+
+locale:
+[1] LC_COLLATE=English_United States.utf8 
+[2] LC_CTYPE=English_United States.utf8   
+[3] LC_MONETARY=English_United States.utf8
+[4] LC_NUMERIC=C                          
+[5] LC_TIME=English_United States.utf8    
+
+time zone: America/New_York
+tzcode source: internal
+
+attached base packages:
+[1] grid      stats     graphics  grDevices utils     datasets  methods  
+[8] base     
+
+other attached packages:
+[1] png_0.1-8     gridExtra_2.3 dplyr_1.2.1  
+
+loaded via a namespace (and not attached):
+ [1] R6_2.6.1         tidyselect_1.2.1 magrittr_2.0.3   gtable_0.3.6    
+ [5] glue_1.8.0       tibble_3.3.0     pkgconfig_2.0.3  generics_0.1.4  
+ [9] lifecycle_1.0.5  cli_3.6.5        vctrs_0.7.3      compiler_4.5.2  
+[13] pillar_1.11.0    rlang_1.1.7     

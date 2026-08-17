@@ -1,0 +1,75 @@
+{
+  "tasks": [
+    {
+      "task_id": "structural_1cpt_fit",
+      "category": "modeling",
+      "description": "Fit 1-compartment model with mrgsolve/nls.lm",
+      "produces": "structural_1cpt_fit_results.csv, structural_1cpt_fit.rds",
+      "verify": "convergence achieved; parameters positive; AIC/BIC/OFV computed",
+      "rules": [
+        "Use mrgsolve for simulation, nls.lm for optimization",
+        "First-order absorption for SC, bolus for IV",
+        "Estimate F (bioavailability) when IV data is present (F=1 for IV, estimate F_SC)",
+        "Grid search initial values across 3 orders of magnitude",
+        "Report AIC, BIC, and OFV for each fit"
+      ],
+      "depends_on": [
+        "integration",
+        "data_construction_review"
+      ],
+      "passes": true
+    },
+    {
+      "task_id": "structural_2cpt_fit",
+      "category": "modeling",
+      "description": "Fit 2-compartment model with mrgsolve/nls.lm",
+      "produces": "structural_2cpt_fit_results.csv, structural_2cpt_fit.rds",
+      "verify": "convergence achieved; parameters positive; AIC/BIC/OFV computed",
+      "rules": [
+        "Use mrgsolve for simulation, nls.lm for optimization",
+        "First-order absorption for SC, bolus for IV",
+        "Estimate F (bioavailability) when IV data is present (F=1 for IV, estimate F_SC)",
+        "Grid search initial values across 3 orders of magnitude",
+        "Report AIC, BIC, and OFV for each fit"
+      ],
+      "depends_on": [
+        "integration",
+        "data_construction_review"
+      ],
+      "passes": true
+    },
+    {
+      "task_id": "structural_comparison",
+      "category": "modeling",
+      "description": "Compile model comparison metrics for reviewer decision",
+      "produces": "structural_comparison_summary.csv, structural_comparison_diagnostics.pdf",
+      "verify": "AIC, BIC, OFV tabulated for each candidate; GoF diagnostics compiled",
+      "rules": [
+        "Tabulate AIC, BIC, OFV, and parameter estimates side-by-side",
+        "Generate obs vs pred and residual plots for each candidate"
+      ],
+      "depends_on": [
+        "structural_1cpt_fit",
+        "structural_2cpt_fit"
+      ],
+      "passes": true
+    },
+    {
+      "task_id": "structural_model_review",
+      "category": "review",
+      "description": "Human review and decision on structural model selection",
+      "produces": "structural_model_review_report.pdf, structural_model_review_signoff.md",
+      "verify": "AIC/BIC/OFV comparison and GoF diagnostics presented; reviewer decision and rationale recorded",
+      "rules": [
+        "Present AIC, BIC, OFV, parameter estimates, and GoF plots from structural_comparison",
+        "Summarize parameter identifiability (RSE, condition number) for each model",
+        "Reviewer selects model; record decision and rationale in signoff file",
+        "Write ESCALATE.txt to workspace/ (not the task subfolder) to halt the outer loop for human review"
+      ],
+      "depends_on": [
+        "structural_comparison"
+      ],
+      "passes":  true
+    }
+  ]
+}

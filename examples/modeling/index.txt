@@ -1,0 +1,7 @@
+# Reference example scripts for modeling-category tasks
+# Format: <script_name>.R  -- <one-line description>
+# (empty for now — populate as structural_1cpt_fit / structural_2cpt_fit
+#  produce clean, reusable R scripts you want future tasks to reference)
+
+fit_1cpt.R  -- 1-cpt PK (1st-order SC absorption + IV bolus) via mrgsolve + minpack.lm::nls.lm; log-scale naive-pooled LSQ, log/logit parameter transforms, initial-value grid search, OFV/AIC/BIC. Reusable template for structural_2cpt_fit.
+fit_2cpt.R  -- 2-cpt PK (depot + central + peripheral) via mrgsolve $ODE + nls.lm; same objective/units/data subset as fit_1cpt.R so OFV/AIC/BIC are directly comparable. Adds 486-start (3^5 x 2) initial-value grid, parameter correlation matrix + condition number, hybrid rate constants and alpha/beta half-lives. NOTE: cluster grid-search basins by RELATIVE SSR tolerance (see basins_postprocess.R), not by rounding SSR -- a flat ridge otherwise looks like hundreds of distinct optima.

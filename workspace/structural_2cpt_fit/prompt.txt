@@ -1,0 +1,433 @@
+You are executing ONE task from a pharmacometric agentic task library.
+Follow the protocol below exactly. You have a clean context — you know
+nothing about this project beyond what is written here and in the files
+you are told to read.
+
+=== PROTOCOL (protocol.md) ===
+# Workflow Protocol — PMX Agentic Task Library
+
+This file is loaded by every fresh agent instance before it executes its
+assigned task. It carries the rules that are true across ALL tasks,
+regardless of category. Task-specific rules live in each task's entry in
+`task_library/tasks.json`, not here.
+
+## Handoff sequence
+
+1. Read this protocol file.
+2. Read `workspace/progress.md` (accumulated findings from completed tasks).
+3. Read your assigned task's entry in `task_library/tasks.json` — note its
+   `rules`, `produces`, and `verify` fields.
+4. If your task's `category` is `modeling`, check `examples/modeling/index.txt`
+   for any relevant reference scripts before writing new code from scratch.
+5. Read only the specific upstream output files your task depends on
+   (listed in `depends_on`) — do not read unrelated workspace files.
+6. Execute the task.
+7. Self-assess your output against the `verify` criteria in your task
+   definition. Verify against files that exist on disk, not against what
+   you intended or believe your code produced.
+8. Write your outputs to `workspace/<task_id>/` (create the directory if
+   it does not exist).
+9. Append a findings entry to `workspace/progress.md` (see format below).
+10. If your task's rules require human sign-off (category = `review`, or
+    any task explicitly marked as an escalation point), write
+    `workspace/ESCALATE.txt` and stop — do not proceed further.
+11. If all tasks are complete, write `workspace/ANALYSIS_COMPLETE.txt`.
+
+
+## Execution environment
+
+- Run long jobs (R scripts, grid searches, model fits) in the FOREGROUND
+  and wait for completion before ending your turn. Do NOT background them
+  with `&`, `Start-Process`, `nohup`, or similar. Your session's process
+  tree is terminated when your turn ends, so a backgrounded job is killed
+  mid-execution and its outputs are never written.
+- A long-running job is not a reason to background it. Run it in the
+  foreground and wait, even if that takes 20+ minutes.
+- Report progress ONLY from output you have actually observed. Never
+  estimate, project, or infer the progress of a process you are not
+  currently watching.
+- Before marking a task complete, confirm every file listed in `produces`
+  exists on disk. A script that was launched is not a script that
+  finished.
+
+
+
+## Commit protocol — progress log format
+
+Append (do not overwrite) an entry to `workspace/progress.md` in this
+exact format:
+
+```
+# Task: <task_id>
+## Status: PASS | FAIL | ESCALATE
+## Key Findings
+- <finding 1>
+- <finding 2>
+- ...
+## Outputs
+- <path to each file written>
+```
+
+## Escalation rules
+
+- Write `workspace/ESCALATE.txt` when your task's category is `review`,
+  or when you cannot complete your task (missing input, failed
+  convergence after reasonable retries, ambiguous instructions).
+- `ESCALATE.txt` must contain: the decision needed, the factors that
+  matter, and what you considered — not just your own conclusion. The
+  reviewing pharmacometrician should see the full decision landscape.
+- Do not delete or mark your task `passes: true` after writing
+  `ESCALATE.txt` — the outer loop halts until a human removes the file.
+
+## Context discipline
+
+- Do not read files outside what your task's `depends_on` and `produces`
+  fields imply you need. Extra context dilutes attention and risks
+  domain-rule confusion between tasks.
+- Do not carry assumptions from a task you are not currently executing,
+  even if you can see its outputs in the workspace.
+- Each task instance starts with a clean context. You have no memory of
+  any other task's execution beyond what is written in
+  `workspace/progress.md` and the specific upstream files you load.
+
+
+=== STUDY CONTEXT (study_context.md) ===
+# Study Context — Synthetic Vorlizumab PK/PD Scenario (Official Paper Data)
+
+This file provides project-level facts that apply across all tasks but are
+specific to this study. Every task agent should treat this as ground truth
+for study design; do not re-derive these facts from the dataset.
+
+> UPDATED: this now reflects the paper's actual Supporting Information
+> (S5. Synthetic Datasets), not the earlier locally-generated substitute.
+> Replace `workspace/integration/integration_dataset.csv` with a
+> NONMEM-format dataset built from the real ADaM files (adsl.csv, adex.csv,
+> adpc.csv, adlb.csv, adeff.csv, adae.csv, adada.csv) once uploaded — see
+> "Files" section below.
+
+## Molecule
+
+- Drug: Vorlizumab (fictional monoclonal antibody, synthetic scenario)
+- Target-mediated disposition: not modeled (linear PK)
+- Structural PK model: to be determined from the data
+
+## Studies simulated
+
+- **VLZ-001-101 (SAD)**: Healthy volunteers, single ascending dose.
+  5 cohorts: IV 1 mg/kg, SC 50/100/200/400 mg. 8 active + 2 placebo per
+  cohort. 56-day follow-up with dense PK sampling.
+- **VLZ-001-102 (MAD)**: Disease population, multiple ascending dose.
+  4 cohorts: SC 100 mg Q4W, 200 mg Q4W, 200 mg Q2W, 400 mg Q4W.
+  12 active + 4 placebo per cohort. 84-day treatment with PK, biomarker,
+  efficacy, and ADA assessments.
+
+
+
+The simulation also includes correlated demographics (multivariate normal
+sampling), concentration-dependent adverse events, mechanistic ADA
+formation with PK impact, and dropout modeling (AE-driven, lack of
+efficacy, random withdrawal) — relevant for the later covariate,
+safety, and ADA-impact tasks in the full 36-task library, not needed
+for the 4-task structural screening subset.
+
+## Physiological plausibility ranges (for review-stage flagging)
+
+- Typical mAb central volume (V1): roughly 3-4 L (~plasma volume)
+- Typical mAb peripheral volume (V2): roughly 2-5 L
+- Typical mAb Vss (V1+V2): roughly 5-8 L
+- A 2-compartment fit with Vss well above ~10 L should be flagged for
+  review as potentially reflecting model misspecification rather than
+  genuine physiology
+
+## Files
+
+- **Official synthetic data** (from the paper's Supporting Information,
+  `synthetic_data.zip`) is now in place under `workspace/data/`: `adsl.csv`,
+  `adex.csv`, `adpc.csv`, `adlb.csv`, `adeff.csv`, `adae.csv`, `adada.csv`,
+  `study_context.txt`.
+- `workspace/integration/integration_dataset.csv` is now built from these
+  REAL files via `scripts/build_integration_dataset.py` (dose + PK
+  observation records, ID-mapped, with baseline covariates merged on) —
+  it replaces the earlier locally-generated substitute dataset.
+- Real cohort counts (from study_context.txt): 114 subjects total (88
+  drug-exposed with PK data, 26 placebo with no PK records — expected,
+  not a data issue). 1191 PK observations, 1031 biomarker observations,
+  482 AEs, 348 ADA assessments, 253 efficacy assessments across both
+  studies.
+- Structural screening (this 4-task subset) uses only the 88 drug-exposed
+  subjects' dose + PK records — placebo subjects are correctly absent
+  from `integration_dataset.csv` since they have nothing to fit.
+- To regenerate `integration_dataset.csv` after any change to the source
+  ADaM files: `python scripts/build_integration_dataset.py`
+
+
+
+=== PROGRESS LOG (workspace/progress.md) ===
+[...earlier entries truncated to keep prompt size manageable...]
+
+# Task: structural_1cpt_fit
+## Status: PASS
+## Key Findings
+- 1-compartment model (first-order absorption from SC depot, IV bolus into
+  central) fitted with mrgsolve + minpack.lm::nls.lm, naive-pooled least
+  squares on log concentrations (= proportional residual error). Ran from
+  examples/modeling/fit_1cpt.R. Converged: LM info=1, 9 iterations.
+- RE-EXECUTED and reproduced (this entry updated in place rather than
+  duplicated). The fit was re-run end-to-end under R 4.5.2 and every
+  reported number reproduced exactly (CL 0.2117, V 4.6624, KA 0.7525,
+  F_SC 0.3939, OFV 2383.549, 54/54 starts converged, 31 at the global
+  optimum, 18 basins). The fit is deterministic and reproducible.
+- TIME UNITS (verified independently): the source dataset carries TIME in
+  HOURS -- SAD max 1344 h = 56 d, MAD max 2016 h = 84 d, Q4W doses at
+  0/672/1344 h. The script divides by 24 and reports in DAYS. The 2-cpt
+  fit must apply the SAME conversion or OFV/AIC/BIC will not be
+  comparable.
+- Estimates (days/L, all positive): CL = 0.2117 L/day (RSE 7.8%),
+  V = 4.662 L (RSE 8.1%), KA = 0.7525 /day (RSE 7.6%), F_SC = 0.3939
+  (RSE 8.1%). Terminal t1/2 = 15.27 days; absorption t1/2 = 0.92 days.
+  Hour-based equivalents also in the results file (CL 0.00882 L/hr).
+- Fit metrics: OFV = 2383.549 (-2LL, sigma profiled out); OFV_NONMEM =
+  356.371 (n*log(2pi) constant dropped); AIC = 2393.549; BIC = 2418.578.
+  n_obs = 1103, n_subjects = 88, n_parameters = 5 (4 structural + sigma).
+  The 2-cpt fit MUST use the same OFV convention, n_obs and data subset
+  for AIC/BIC to be comparable.
+- Grid search: 54 starts (CL/V/KA each spanning 3 orders of magnitude,
+  x2 F values). All 54 terminated on a convergence code; 31/54 reached
+  the global optimum. Optimum is well identified.
+- CORRECTION vs the reference script: basins were counted by rounding SSR
+  to 2 dp, which split the flat ridge at the optimum into 23 spurious
+  "distinct optima". Replaced with greedy clustering on RELATIVE SSR
+  tolerance (1e-3), giving 18 genuine basins with 31 starts in the single
+  dominant one. Same tolerance now used for n_starts_at_global_optimum.
+  This matches the caveat recorded in examples/modeling/index.txt.
+- STRUCTURAL MISSPECIFICATION SIGNAL (primary hand-off to
+  structural_comparison): mean log-residual for the IV arm is biased
+  early-positive (+0.08, +0.18, +0.11 over 0-3 d), swings negative in the
+  distribution window (-0.23, -0.49, -0.28 over 3-28 d), then returns
+  positive terminally (+0.13 over 28-56 d). That curvature is the
+  signature of a missing disposition phase and is the expected pattern
+  when a 1-cpt model is fitted to 2-cpt data. SC arm shows a milder
+  version (+0.31 at 1-3 d, -0.18 after 56 d).
+- Study-level bias: VLZ-001-101 (SAD) mean log-resid +0.19 (obs/pred
+  1.21), VLZ-001-102 (MAD) -0.13 (obs/pred 0.88) -- the single pooled
+  1-cpt structure cannot satisfy both studies simultaneously.
+- CAVEAT sigma_log = 0.713 (~71% CV) is NOT a residual-error estimate.
+  Naive-pooled LSQ estimates no random effects, so all between-subject
+  variability is absorbed into residual error. Do not carry this forward
+  as a reportable sigma; it is only valid for comparing 1-cpt vs 2-cpt
+  under an identical objective.
+- CAVEAT F_SC = 0.394 is below the typical mAb range (~0.5-0.8) and is
+  informed by only 8 IV subjects (all in the SAD) vs 80 SC subjects.
+  Flag for the reviewer at structural_model_review.
+- IDENTIFIABILITY (new; required by structural_model_review, which asks
+  for RSE + condition number per model). Condition number = 59.9
+  (eigenvalue ratio of the natural-scale correlation matrix; identical on
+  the log/logit estimation scale). Well under the conventional 1000
+  ill-conditioning threshold, so the 1-cpt fit is numerically sound.
+  BUT the parameter correlations quantify the F confounding: CL-F_SC =
+  +0.952 (the largest), V-F_SC = +0.837, CL-V = +0.853. So F_SC is
+  confounded with CL MORE strongly than with V -- refining the earlier
+  note above, which named V alone. With only 8 IV subjects, CL/V/F_SC
+  are near-collinear and the individual RSEs (~8%) OVERSTATE how well
+  F_SC is separately determined. The 2-cpt fit will add V2/Q into this
+  same correlated block and should be checked for a condition number
+  rising materially above this 59.9 baseline.
+- BLQ: 88 records (7.4%) excluded via M1 (MDV=1 upstream). All 1103
+  fitted observations are strictly positive.
+- CONTEXT DISCIPLINE: workspace/ contains structural_1cpt_fit_leaked,
+  structural_2cpt_fit_leaked, structural_comparison_leaked,
+  structural_model_review_leaked and progress._leaked.md. These are
+  outside this task's depends_on and were NOT read -- including
+  structural_2cpt_fit_leaked/basins_postprocess.R, which index.txt
+  references but which is not present in examples/modeling/. The
+  relative-tolerance basin clustering above was written independently.
+
+## Outputs
+- workspace/structural_1cpt_fit/structural_1cpt_fit_results.csv
+- workspace/structural_1cpt_fit/structural_1cpt_fit.rds
+- workspace/structural_1cpt_fit/structural_1cpt_predictions.csv
+- workspace/structural_1cpt_fit/structural_1cpt_residual_bias.csv
+- workspace/structural_1cpt_fit/structural_1cpt_grid_search.csv
+- workspace/structural_1cpt_fit/structural_1cpt_gof.png
+- workspace/structural_1cpt_fit/structural_1cpt_correlation.csv
+- workspace/structural_1cpt_fit/fit_1cpt.R (script as run)
+- workspace/structural_1cpt_fit/identifiability_1cpt.R (correlation matrix
+  + condition number addendum, run after fit_1cpt.R)
+
+# Task: structural_2cpt_fit
+## Status: PASS
+## Key Findings
+- 2-compartment model (depot + central + peripheral; first-order SC
+  absorption, IV bolus into central) fitted with mrgsolve $ODE +
+  minpack.lm::nls.lm, naive-pooled least squares on log concentrations
+  (= proportional residual error). Adapted from
+  examples/modeling/fit_2cpt.R. CONVERGED: best fit lm_info=3
+  (terminated on both ftol and ptol), 23 iterations; all 486/486 grid
+  starts terminated on a convergence code.
+- RE-EXECUTED and reproduced (this entry updated in place rather than
+  duplicated, following the 1-cpt precedent). The fit was re-run
+  end-to-end under R 4.5.2 (mrgsolve 2.0.1, minpack.lm 1.2.4) and every
+  reported number reproduced exactly: CL 0.2401857, V1 3.5101764,
+  Q 0.2461597, V2 3.1072806, KA 0.4366213, F_SC 0.4878414, SSR 541.6423,
+  OFV 2345.743, condition number 48.1, 486/486 starts converged, 189 at
+  the global optimum, 168 basins, 75 starts with Vss > 10 L. The fit is
+  deterministic and reproducible.
+- GRID NOW RUNS IN PARALLEL (the one change made on re-execution). The
+  486 starts are walked over 6 PSOCK workers instead of serially,
+  cutting wall clock from 553.6 s to 218.3 s. Each start is an
+  independent, deterministic nls.lm call with no RNG in the objective,
+  so this is a wall-clock change only -- confirmed by the exact
+  reproduction above. Workers reuse the DLL the master already compiled
+  into the shared soloc, so there is no compile race; the script falls
+  back to the serial walk if the cluster cannot be created. CONSEQUENCE
+  FOR DOWNSTREAM: `grid_search_seconds` in the results file is now
+  parallel wall-clock and is a run-log field, NOT a model metric -- do
+  not compare it against the 1-cpt fit's serial timing.
+- SELF-ASSESSMENT against the task's verify criteria was run as a
+  separate script (verify_2cpt.R) reading ONLY files on disk, not
+  in-memory objects: 40/40 checks PASS. It re-derives AIC from OFV+2p,
+  BIC from OFV+log(n)p and OFV from n(log2pi+log(SSR/n)+1) rather than
+  trusting the reported values, and cross-checks the .rds against the
+  .csv. All parameters strictly positive, F_SC strictly inside (0,1),
+  all 1103 IPRED finite and positive.
+- COMPARABILITY WITH THE 1-CPT FIT VERIFIED, not assumed: identical data
+  file, identical hours->days conversion (TIME/24), identical M1 BLQ
+  handling, identical n_obs = 1103 / n_subjects = 88, identical
+  profiled-sigma OFV convention. AIC/BIC/OFV are directly comparable.
+- Estimates (days/L, all strictly positive): CL = 0.2402 L/day
+  (RSE 4.7%), V1 = 3.510 L (RSE 11.7%), Q = 0.2462 L/day (RSE 28.8%),
+  V2 = 3.107 L (RSE 20.2%), KA = 0.4366 /day (RSE 13.7%),
+  F_SC = 0.4878 (RSE 1.5%). Vss = 6.617 L; t1/2 alpha = 3.67 d;
+  t1/2 beta = 24.18 d; t1/2 absorption = 1.59 d. Hour-based equivalents
+  also in the results file (CL 0.01001 L/hr).
+- Fit metrics: OFV = 2345.743 (-2LL); OFV_NONMEM = 318.565; AIC =
+  2359.743; BIC = 2394.784; SSR = 541.642; sigma_log = 0.7008;
+  n_parameters = 7 (6 structural + sigma).
+- VS 1-CPT (using the values recorded above in this log; the 1-cpt
+  output files were not read): dOFV = -37.81 for 2 extra parameters
+  (LRT chi2 = 37.81, df = 2, p ~ 6e-9), dAIC = -33.81, dBIC = -23.79.
+  The 2-compartment model is preferred on all three criteria. Formal
+  side-by-side tabulation is structural_comparison's job, not this
+  task's.
+- PHYSIOLOGICAL PLAUSIBILITY: Vss = 6.62 L sits inside the study
+  context's expected mAb range (5-8 L); V1 = 3.51 L (~plasma volume,
+  expected 3-4 L) and V2 = 3.11 L (expected 2-5 L) are both plausible.
+  No Vss > 10 L flag is triggered at the global optimum.
+- RESIDUAL BIAS LARGELY RESOLVED FOR IV, PARTLY REMAINING FOR SC. The
+  1-cpt IV curvature (+0.08/+0.18/+0.11 early, -0.23/-0.49/-0.28 in the
+  distribution window, +0.13 terminal) is gone: 2-cpt IV mean
+  log-residuals are -0.20 (0-6 h), -0.04, +0.04, -0.02, -0.06, +0.10,
+  +0.18 (28-56 d) with no sign-swing through the distribution phase --
+  i.e. the missing disposition phase the 1-cpt fit signalled is now
+  accounted for. SC retains a milder wave (+0.18 at 1-3 d, +0.20 at
+  7-14 d, -0.20 after 56 d), so some SC-specific misspecification
+  (absorption model, or the late-time ADA/time-varying CL effects that
+  are out of scope for structural screening) survives.
+- Study-level bias reduced but not eliminated: SAD +0.161 (obs/pred
+  1.17) vs MAD -0.107 (obs/pred 0.90), against +0.19/-0.13 for the
+  1-cpt. Pooling the two studies under one structure still leaves a
+  systematic split; flag for structural_model_review.
+- IDENTIFIABILITY IMPROVED, CONTRARY TO THE 1-CPT FIT'S EXPECTATION.
+  The 1-cpt entry predicted the condition number should be checked for
+  "rising materially above this 59.9 baseline". It did not rise -- it
+  FELL to 48.1, and max |off-diagonal correlation| fell from 0.952
+  (CL-F_SC) to 0.916. The confounding also moved: the dominant pair is
+  now V1-KA (+0.916, the classic volume/absorption-rate trade-off),
+  while CL-F_SC drops to +0.267. Adding the peripheral compartment
+  therefore relieved rather than aggravated the correlated block --
+  consistent with the 1-cpt CL-F_SC correlation having been an artefact
+  of forcing one compartment to absorb the distribution phase. Q (RSE
+  28.8%) and V2 (RSE 20.2%) are the least precisely determined
+  parameters, as expected for peripheral parameters informed by only
+  8 IV subjects.
+- CORRECTION vs the reference script (the caveat index.txt itself
+  records): examples/modeling/fit_2cpt.R clusters grid-search basins by
+  round(SSR, 2), which splits the flat ridge into spurious optima.
+  Replaced with greedy clustering on RELATIVE SSR tolerance (1e-3), the
+  same rule and tolerance the 1-cpt fit used, so basin counts are
+  comparable across models. The basins_postprocess.R that index.txt
+  references is NOT present in examples/modeling/, so this was written
+  independently.
+- GRID SEARCH (486 starts = 3^5 x 2, each structural parameter spanning
+  3 orders of magnitude): 189/486 starts (39%) land within 0.1% of the
+  global SSR minimum, 204 within 1%. 168 basins at tol 1e-3, but 132 of
+  those are singletons strung along a long flat ridge and only 36
+  basins hold 2+ starts -- read 168 as "rough ridge", NOT as 168
+  genuinely distinct optima. The global optimum is well identified.
+- LOCAL OPTIMA WORTH THE REVIEWER'S ATTENTION: 75/486 starts converge
+  to Vss > 10 L (e.g. V2 ~ 14-16 L with CL ~ 0.13-0.17), all at higher
+  SSR (>= 551.5 vs 541.6). These are exactly the physiologically
+  implausible solutions the study context says to flag. They are
+  reachable from naive starting values, so a single-start 2-cpt fit
+  could plausibly land in one -- evidence that the multi-start
+  requirement is doing real work here, not ceremony.
+- ODE vs ANALYTIC CHECK: before the grid run, the $ODE implementation
+  was verified against an equivalent $PKMODEL analytic solution at the
+  same parameters (max relative difference 1.1e-08), confirming the
+  ODE tolerances (atol/rtol 1e-8) are tight enough that the objective
+  is not solver-limited. The $ODE version was kept for fidelity to the
+  reference script. lsoda convergence failures printed during the grid
+  run come only from extreme starting values (e.g. KA=5 with CL=10);
+  they are caught by try() and scored as SSR=1e6, and none occur near
+  the optimum.
+- CAVEAT sigma_log = 0.7008 (~70% CV) is NOT a reportable residual
+  error. Naive-pooled LSQ estimates no random effects, so all
+  between-subject variability lands in residual error. It barely moved
+  from the 1-cpt value (0.713) because BSV, not structural
+  misspecification, dominates it -- which is also why dOFV is a more
+  informative discriminator here than sigma.
+- CAVEAT F_SC = 0.488 remains below the typical mAb range (~0.5-0.8),
+  though it rose from the 1-cpt's 0.394 and is now at the boundary. It
+  is still informed by only 8 IV subjects (all SAD) vs 80 SC subjects.
+  Flag for structural_model_review.
+- CONTEXT DISCIPLINE: workspace/ contains structural_1cpt_fit_leaked,
+  structural_2cpt_fit_leaked, structural_comparison_leaked,
+  structural_model_review_leaked and progress._leaked.md. These are
+  outside this task's depends_on and were NOT read -- including
+  structural_2cpt_fit_leaked, which would have contained this task's
+  own answer. The 1-cpt fit's output files were also not read (not in
+  depends_on); the 1-cpt numbers quoted above come solely from its
+  entry in this progress log.
+
+## Outputs
+- workspace/structural_2cpt_fit/structural_2cpt_fit_results.csv
+- workspace/structural_2cpt_fit/structural_2cpt_fit.rds
+- workspace/structural_2cpt_fit/structural_2cpt_predictions.csv
+- workspace/structural_2cpt_fit/structural_2cpt_residual_bias.csv
+- workspace/structural_2cpt_fit/structural_2cpt_grid_search.csv
+- workspace/structural_2cpt_fit/structural_2cpt_basins.csv
+- workspace/structural_2cpt_fit/structural_2cpt_correlation.csv
+- workspace/structural_2cpt_fit/structural_2cpt_gof.png
+- workspace/structural_2cpt_fit/fit_2cpt.R (script as run; grid
+  parallelised over 6 workers on re-execution)
+- workspace/structural_2cpt_fit/probe_timing.R (ODE vs analytic
+  equivalence + timing check, run before the grid)
+- workspace/structural_2cpt_fit/verify_2cpt.R (self-assessment against
+  the task verify criteria; reads only on-disk outputs, 40/40 PASS)
+
+
+=== YOUR TASK ===
+{
+  "task_id": "structural_2cpt_fit",
+  "category": "modeling",
+  "description": "Fit 2-compartment model with mrgsolve/nls.lm",
+  "produces": "structural_2cpt_fit_results.csv, structural_2cpt_fit.rds",
+  "verify": "convergence achieved; parameters positive; AIC/BIC/OFV computed",
+  "rules": [
+    "Use mrgsolve for simulation, nls.lm for optimization",
+    "First-order absorption for SC, bolus for IV",
+    "Estimate F (bioavailability) when IV data is present (F=1 for IV, estimate F_SC)",
+    "Grid search initial values across 3 orders of magnitude",
+    "Report AIC, BIC, and OFV for each fit"
+  ],
+  "depends_on": [
+    "integration",
+    "data_construction_review"
+  ],
+  "passes": false
+}
+
+Working directory: C:\Projects\PMX agent project
+Write all outputs under: C:\Projects\PMX agent project\workspace\structural_2cpt_fit
+Append your findings to: C:\Projects\PMX agent project\workspace\progress.md
+If your task requires human review, write: C:\Projects\PMX agent project\workspace\ESCALATE.txt

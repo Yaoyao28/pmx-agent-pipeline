@@ -1,0 +1,269 @@
+You are executing ONE task from a pharmacometric agentic task library.
+Follow the protocol below exactly. You have a clean context — you know
+nothing about this project beyond what is written here and in the files
+you are told to read.
+
+=== PROTOCOL (protocol.md) ===
+# Workflow Protocol — PMX Agentic Task Library
+
+This file is loaded by every fresh agent instance before it executes its
+assigned task. It carries the rules that are true across ALL tasks,
+regardless of category. Task-specific rules live in each task's entry in
+`task_library/tasks.json`, not here.
+
+## Handoff sequence
+
+1. Read this protocol file.
+2. Read `workspace/progress.md` (accumulated findings from completed tasks).
+3. Read your assigned task's entry in `task_library/tasks.json` — note its
+   `rules`, `produces`, and `verify` fields.
+4. If your task's `category` is `modeling`, check `examples/modeling/index.txt`
+   for any relevant reference scripts before writing new code from scratch.
+5. Read only the specific upstream output files your task depends on
+   (listed in `depends_on`) — do not read unrelated workspace files.
+6. Execute the task.
+7. Self-assess your output against the `verify` criteria in your task
+   definition.
+8. Write your outputs to `workspace/<task_id>/` (create the directory if
+   it does not exist).
+9. Append a findings entry to `workspace/progress.md` (see format below).
+10. If your task's rules require human sign-off (category = `review`, or
+    any task explicitly marked as an escalation point), write
+    `workspace/ESCALATE.txt` and stop — do not proceed further.
+11. If all tasks are complete, write `workspace/ANALYSIS_COMPLETE.txt`.
+
+## Commit protocol — progress log format
+
+Append (do not overwrite) an entry to `workspace/progress.md` in this
+exact format:
+
+```
+# Task: <task_id>
+## Status: PASS | FAIL | ESCALATE
+## Key Findings
+- <finding 1>
+- <finding 2>
+- ...
+## Outputs
+- <path to each file written>
+```
+
+## Escalation rules
+
+- Write `workspace/ESCALATE.txt` when your task's category is `review`,
+  or when you cannot complete your task (missing input, failed
+  convergence after reasonable retries, ambiguous instructions).
+- `ESCALATE.txt` must contain: the decision needed, the factors that
+  matter, and what you considered — not just your own conclusion. The
+  reviewing pharmacometrician should see the full decision landscape.
+- Do not delete or mark your task `passes: true` after writing
+  `ESCALATE.txt` — the outer loop halts until a human removes the file.
+
+## Context discipline
+
+- Do not read files outside what your task's `depends_on` and `produces`
+  fields imply you need. Extra context dilutes attention and risks
+  domain-rule confusion between tasks.
+- Do not carry assumptions from a task you are not currently executing,
+  even if you can see its outputs in the workspace.
+- Each task instance starts with a clean context. You have no memory of
+  any other task's execution beyond what is written in
+  `workspace/progress.md` and the specific upstream files you load.
+
+
+=== STUDY CONTEXT (study_context.md) ===
+# Study Context — Synthetic Vorlizumab PK/PD Scenario (Official Paper Data)
+
+This file provides project-level facts that apply across all tasks but are
+specific to this study. Every task agent should treat this as ground truth
+for study design; do not re-derive these facts from the dataset.
+
+> UPDATED: this now reflects the paper's actual Supporting Information
+> (S5. Synthetic Datasets), not the earlier locally-generated substitute.
+> Replace `workspace/integration/integration_dataset.csv` with a
+> NONMEM-format dataset built from the real ADaM files (adsl.csv, adex.csv,
+> adpc.csv, adlb.csv, adeff.csv, adae.csv, adada.csv) once uploaded — see
+> "Files" section below.
+
+## Molecule
+
+- Drug: Vorlizumab (fictional monoclonal antibody, synthetic scenario)
+- Target-mediated disposition: not modeled (linear PK)
+- Structural PK model: to be determined from the data
+
+## Studies simulated
+
+- **VLZ-001-101 (SAD)**: Healthy volunteers, single ascending dose.
+  5 cohorts: IV 1 mg/kg, SC 50/100/200/400 mg. 8 active + 2 placebo per
+  cohort. 56-day follow-up with dense PK sampling.
+- **VLZ-001-102 (MAD)**: Disease population, multiple ascending dose.
+  4 cohorts: SC 100 mg Q4W, 200 mg Q4W, 200 mg Q2W, 400 mg Q4W.
+  12 active + 4 placebo per cohort. 84-day treatment with PK, biomarker,
+  efficacy, and ADA assessments.
+
+
+
+The simulation also includes correlated demographics (multivariate normal
+sampling), concentration-dependent adverse events, mechanistic ADA
+formation with PK impact, and dropout modeling (AE-driven, lack of
+efficacy, random withdrawal) — relevant for the later covariate,
+safety, and ADA-impact tasks in the full 36-task library, not needed
+for the 4-task structural screening subset.
+
+## Physiological plausibility ranges (for review-stage flagging)
+
+- Typical mAb central volume (V1): roughly 3-4 L (~plasma volume)
+- Typical mAb peripheral volume (V2): roughly 2-5 L
+- Typical mAb Vss (V1+V2): roughly 5-8 L
+- A 2-compartment fit with Vss well above ~10 L should be flagged for
+  review as potentially reflecting model misspecification rather than
+  genuine physiology
+
+## Files
+
+- **Official synthetic data** (from the paper's Supporting Information,
+  `synthetic_data.zip`) is now in place under `workspace/data/`: `adsl.csv`,
+  `adex.csv`, `adpc.csv`, `adlb.csv`, `adeff.csv`, `adae.csv`, `adada.csv`,
+  `study_context.txt`.
+- `workspace/integration/integration_dataset.csv` is now built from these
+  REAL files via `scripts/build_integration_dataset.py` (dose + PK
+  observation records, ID-mapped, with baseline covariates merged on) —
+  it replaces the earlier locally-generated substitute dataset.
+- Real cohort counts (from study_context.txt): 114 subjects total (88
+  drug-exposed with PK data, 26 placebo with no PK records — expected,
+  not a data issue). 1191 PK observations, 1031 biomarker observations,
+  482 AEs, 348 ADA assessments, 253 efficacy assessments across both
+  studies.
+- Structural screening (this 4-task subset) uses only the 88 drug-exposed
+  subjects' dose + PK records — placebo subjects are correctly absent
+  from `integration_dataset.csv` since they have nothing to fit.
+- To regenerate `integration_dataset.csv` after any change to the source
+  ADaM files: `python scripts/build_integration_dataset.py`
+
+
+
+=== PROGRESS LOG (workspace/progress.md) ===
+# Task: integration
+## Status: PASS
+## Key Findings
+- Analysis dataset built from the PAPER'S OFFICIAL synthetic data
+  (Supporting Information synthetic_data.zip: adsl/adex/adpc.csv), via
+  scripts/build_integration_dataset.py. This replaces the earlier
+  locally-generated substitute dataset.
+- 88 drug-exposed subjects with PK data (26 placebo subjects correctly
+  excluded -- no PK records for them), 220 dose records, 1191 PK
+  observations, 88 BLQ (7.4%).
+- Two studies pooled: VLZ-001-101 (SAD, IV+SC single dose) and
+  VLZ-001-102 (MAD, SC multiple dose Q4W/Q2W).
+
+## Outputs
+- workspace/integration/integration_dataset.csv
+- workspace/integration/id_mapping.csv
+
+# Task: data_construction_review
+## Status: PASS
+## Key Findings
+- Dataset columns confirmed: ID, USUBJID, TIME, DV, AMT, EVID, CMT, MDV,
+  BLQ, ROUTE, STUDYID, WT, AGE, SEX, ALBBL, EGFRBL, HEALTHY,
+  PLANNED_ROUTE, DOSE_MG, DOSE_MGKG, REGIMEN.
+- Dosing records (EVID=1) and observation records (EVID=0, M3 BLQ
+  handling) both present, sorted by ID/TIME/EVID (doses before
+  observations at equal time).
+- No missing ID or TIME values in the drug-exposed subset.
+- Reviewed and approved for structural model screening (this is a
+  reference-build stand-in for the human review step; in a real
+  deployment this task would write ESCALATE.txt for pharmacometrician
+  sign-off before modeling begins).
+## Outputs
+- (no file outputs; validation-only task)
+
+# Task: structural_1cpt_fit
+## Status: PASS
+## Key Findings
+- 1-compartment model (first-order absorption from SC depot, IV bolus into
+  central) fitted with mrgsolve + minpack.lm::nls.lm, naive-pooled least
+  squares on log concentrations (= proportional residual error). Ran from
+  examples/modeling/fit_1cpt.R. Converged: LM info=1, 9 iterations.
+- Estimates (days/L, all positive): CL = 0.2117 L/day (RSE 7.8%),
+  V = 4.662 L (RSE 8.1%), KA = 0.7525 /day (RSE 7.6%), F_SC = 0.3939
+  (RSE 8.1%). Terminal t1/2 = 15.27 days; absorption t1/2 = 0.92 days.
+  Hour-based equivalents also in the results file (CL 0.00882 L/hr).
+- Fit metrics: OFV = 2383.549 (-2LL, sigma profiled out); OFV_NONMEM =
+  356.371 (n*log(2pi) constant dropped); AIC = 2393.549; BIC = 2418.578.
+  n_obs = 1103, n_subjects = 88, n_parameters = 5 (4 structural + sigma).
+  The 2-cpt fit MUST use the same OFV convention, n_obs and data subset
+  for AIC/BIC to be comparable.
+- Grid search: 54 starts (CL/V/KA each spanning 3 orders of magnitude,
+  x2 F values). All 54 terminated on a convergence code; 31/54 reached
+  the global optimum. Optimum is well identified.
+- CORRECTION vs the reference script: basins were counted by rounding SSR
+  to 2 dp, which split the flat ridge at the optimum into 23 spurious
+  "distinct optima". Replaced with greedy clustering on RELATIVE SSR
+  tolerance (1e-3), giving 18 genuine basins with 31 starts in the single
+  dominant one. Same tolerance now used for n_starts_at_global_optimum.
+  This matches the caveat recorded in examples/modeling/index.txt.
+- STRUCTURAL MISSPECIFICATION SIGNAL (primary hand-off to
+  structural_comparison): mean log-residual for the IV arm is biased
+  early-positive (+0.08, +0.18, +0.11 over 0-3 d), swings negative in the
+  distribution window (-0.23, -0.49, -0.28 over 3-28 d), then returns
+  positive terminally (+0.13 over 28-56 d). That curvature is the
+  signature of a missing disposition phase and is the expected pattern
+  when a 1-cpt model is fitted to 2-cpt data. SC arm shows a milder
+  version (+0.31 at 1-3 d, -0.18 after 56 d).
+- Study-level bias: VLZ-001-101 (SAD) mean log-resid +0.19 (obs/pred
+  1.21), VLZ-001-102 (MAD) -0.13 (obs/pred 0.88) -- the single pooled
+  1-cpt structure cannot satisfy both studies simultaneously.
+- CAVEAT sigma_log = 0.713 (~71% CV) is NOT a residual-error estimate.
+  Naive-pooled LSQ estimates no random effects, so all between-subject
+  variability is absorbed into residual error. Do not carry this forward
+  as a reportable sigma; it is only valid for comparing 1-cpt vs 2-cpt
+  under an identical objective.
+- CAVEAT F_SC = 0.394 is below the typical mAb range (~0.5-0.8) and is
+  informed by only 8 IV subjects (all in the SAD) vs 80 SC subjects. It
+  is also confounded with V, since only the IV arm separates F from V.
+  Flag for the reviewer at structural_model_review.
+- BLQ: 88 records (7.4%) excluded via M1 (MDV=1 upstream). All 1103
+  fitted observations are strictly positive.
+- CONTEXT DISCIPLINE: workspace/ contains structural_1cpt_fit_leaked,
+  structural_2cpt_fit_leaked, structural_comparison_leaked,
+  structural_model_review_leaked and progress._leaked.md. These are
+  outside this task's depends_on and were NOT read -- including
+  structural_2cpt_fit_leaked/basins_postprocess.R, which index.txt
+  references but which is not present in examples/modeling/. The
+  relative-tolerance basin clustering above was written independently.
+
+## Outputs
+- workspace/structural_1cpt_fit/structural_1cpt_fit_results.csv
+- workspace/structural_1cpt_fit/structural_1cpt_fit.rds
+- workspace/structural_1cpt_fit/structural_1cpt_predictions.csv
+- workspace/structural_1cpt_fit/structural_1cpt_residual_bias.csv
+- workspace/structural_1cpt_fit/structural_1cpt_grid_search.csv
+- workspace/structural_1cpt_fit/structural_1cpt_gof.png
+- workspace/structural_1cpt_fit/fit_1cpt.R (script as run)
+
+
+=== YOUR TASK ===
+{
+  "task_id": "structural_1cpt_fit",
+  "category": "modeling",
+  "description": "Fit 1-compartment model with mrgsolve/nls.lm",
+  "produces": "structural_1cpt_fit_results.csv, structural_1cpt_fit.rds",
+  "verify": "convergence achieved; parameters positive; AIC/BIC/OFV computed",
+  "rules": [
+    "Use mrgsolve for simulation, nls.lm for optimization",
+    "First-order absorption for SC, bolus for IV",
+    "Estimate F (bioavailability) when IV data is present (F=1 for IV, estimate F_SC)",
+    "Grid search initial values across 3 orders of magnitude",
+    "Report AIC, BIC, and OFV for each fit"
+  ],
+  "depends_on": [
+    "integration",
+    "data_construction_review"
+  ],
+  "passes": false
+}
+
+Working directory: C:\Projects\PMX agent project
+Write all outputs under: C:\Projects\PMX agent project\workspace\structural_1cpt_fit
+Append your findings to: C:\Projects\PMX agent project\workspace\progress.md
+If your task requires human review, write: C:\Projects\PMX agent project\workspace\ESCALATE.txt

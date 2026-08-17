@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Editors / OS
+.vscode/
+.Rproj.user/
+.DS_Store
+Thumbs.db
+
+# R runtime
+*.Rhistory
+.RData
+
+
+# mrgsolve compiled model artifacts (regenerated at runtime)
+mrgsolve_build*/
+*.dll
+*.o
+*.so
+
+# Generated per-run by outer_loop.py
+**/run_task.ps1
+
+# Source data — see README for how to obtain
+workspace/data/
+
+# Contaminated run, kept locally for comparison
+workspace/*_leaked/
+workspace/progress*_leaked.md
+**/prior_run/
+
+# Control-flow sentinel
+workspace/ESCALATE.txt
